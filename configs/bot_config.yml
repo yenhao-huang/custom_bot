@@ -1,0 +1,22 @@
+llm:
+  platform: vllm                   # "vllm" or "llama_server"
+  model: /workspace/llm_model
+  url: http://192.168.1.78:3132/v1/chat/completions
+  max_tokens: 1024
+  temperature: 0.1
+  timeout: 60
+
+database:
+  # db_type: sqlite                   # "sqlite" or "postgresql"
+  # SQLite:
+  #path: /tmp/example.db
+  # PostgreSQL (uncomment and fill in):
+  db_type: postgresql
+  host: localhost
+  port: 5432
+  database: nas_db
+  user: pretrieval
+  password: pretrieval_password
+
+prompts:
+  config_path: configs/prompts/sql_bot.yml
