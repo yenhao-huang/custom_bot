@@ -7,6 +7,7 @@ class BotRequest:
     query: str
     db_name: str
     table_name: str
+    schema_name: str = "public"
     request_id: Optional[str] = None
 
 

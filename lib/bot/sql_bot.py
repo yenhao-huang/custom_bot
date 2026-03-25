@@ -1,12 +1,13 @@
 import json
 import logging
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from lib.llm.model_interface import ModelInterface
 from lib.llm.tool_definitions import ALL_TOOLS
 from lib.bot.prompt_manager import PromptManager
 from lib.schemas import BotRequest, BotResponse
 from lib.tools.sql_executor import SQLExecutor
+from lib.tools.arxiv_collector import fetch_cc4_data
 
 logger = logging.getLogger(__name__)
 
@@ -17,10 +18,12 @@ class SQLBot:
         model_interface: ModelInterface,
         sql_executor: SQLExecutor,
         prompt_manager: PromptManager,
+        tools_cfg: Optional[Dict[str, Any]] = None,
     ):
         self.llm = model_interface
         self.executor = sql_executor
         self.prompt_manager = prompt_manager
+        self.tools_cfg = tools_cfg or {}
 
     def run(self, request: BotRequest) -> Optional[BotResponse]:
         request_id = request.request_id or ""
@@ -56,6 +59,19 @@ class SQLBot:
                     "role": "tool",
                     "tool_call_id": tc.tool_call_id,
                     "content": json.dumps(raw_result, ensure_ascii=False),
+                })
+            elif tc.function_name == "fetch_cc4_data":
+                arxiv_cfg = self.tools_cfg.get("arxiv", {})
+                result = fetch_cc4_data(
+                    search_query=tc.arguments.get("search_query", ""),
+                    max_results=tc.arguments.get("max_results", arxiv_cfg.get("max_results", 20)),
+                    download_dir=arxiv_cfg.get("download_dir"),
+                )
+                raw_result = result
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc.tool_call_id,
+                    "content": json.dumps(result, ensure_ascii=False),
                 })
 
         # Phase 3: Second LLM call for natural language answer

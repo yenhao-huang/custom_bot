@@ -32,6 +32,7 @@ class PromptManager:
             "query": request.query,
             "db_name": request.db_name,
             "table_name": request.table_name,
+            "schema_name": request.schema_name,
         }
         system = self._safe_format(self._config["system"], context)
         user = self._safe_format(self._config["user"], context)

@@ -1,4 +1,4 @@
 from lib.bot.prompt_manager import PromptManager
-from lib.bot.sql_bot import SQLBot
+from lib.bot.custom_bot import CustomBot
 
-__all__ = ["PromptManager", "SQLBot"]
+__all__ = ["PromptManager", "CustomBot"]

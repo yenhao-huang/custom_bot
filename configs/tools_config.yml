@@ -1,0 +1,3 @@
+arxiv:
+  download_dir: /tmp2/howard/custom_bot/results/arxiv_download
+  max_results: 20

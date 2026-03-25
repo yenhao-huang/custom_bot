@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -61,15 +62,39 @@ class ModelInterface:
     def extract_tool_calls(self, response_payload: Dict[str, Any]) -> List[ToolCall]:
         message = response_payload["choices"][0]["message"]
         raw_calls = message.get("tool_calls") or []
-        result = []
-        for tc in raw_calls:
-            result.append(
+        if raw_calls:
+            return [
                 ToolCall(
                     tool_call_id=tc["id"],
                     function_name=tc["function"]["name"],
                     arguments=json.loads(tc["function"]["arguments"]),
                 )
-            )
+                for tc in raw_calls
+            ]
+
+        # Fallback: parse XML-style tool calls from content
+        # Pattern: <function=NAME>\n<parameter=KEY>VALUE</parameter>...</function>
+        content = message.get("content") or ""
+        return self._parse_xml_tool_calls(content)
+
+    def _parse_xml_tool_calls(self, content: str) -> List[ToolCall]:
+        result = []
+        for i, match in enumerate(re.finditer(
+            r"<function=(\w+)>(.*?)</function>", content, re.DOTALL
+        )):
+            function_name = match.group(1)
+            body = match.group(2)
+            arguments = {
+                k: v.strip()
+                for k, v in re.findall(
+                    r"<parameter=(\w+)>(.*?)</parameter>", body, re.DOTALL
+                )
+            }
+            result.append(ToolCall(
+                tool_call_id=f"xml-{i}",
+                function_name=function_name,
+                arguments=arguments,
+            ))
         return result
 
     def extract_content(self, response_payload: Dict[str, Any]) -> str:

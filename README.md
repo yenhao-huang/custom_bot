@@ -1,20 +1,33 @@
-# SQL Executer Bot
+# Custom Bot
 
-A natural language to SQL bot. The user asks a question in plain language; the LLM generates SQL via tool calling, executes it against the database, and returns a natural language answer.
+A multi-mode natural language bot. The user asks a question in plain language; the LLM selects the appropriate tool via tool calling, executes it, and returns a natural language answer.
+
+Supported modes:
+- **sql** — natural language → SQL → database query → answer
+- **arxiv** — natural language → arXiv search (CC-BY-4.0 only) → PDF download → answer
+- **all** — LLM chooses between both tools automatically
 
 ## Architecture
 
 ```
-UI  ──query──►  LLM (vllm / llama-server)  ──tool_call──►  Tool Executer (execute_sql)
-    ◄─answer─                               ◄─sql result─
+User query
+    │
+    ▼
+CustomBot._build_messages()   (prompt selected by mode)
+    │
+    ▼
+LLM Round 1  ──tool_call──►  Tool Executor
+                                ├─ execute_sql     → SQLite / PostgreSQL
+                                └─ fetch_cc4_data  → arXiv API + PDF download
+    │
+    ◄─── tool result ──────────────────────────────
+    │
+    ▼
+LLM Round 2  ──► final natural language answer
 ```
 
-1. User sends a natural language query with database context (db\_name, table\_name)
-2. LLM receives the query along with the `execute_sql` tool definition
-3. LLM generates a `tool_calls` response containing a SQL query
-4. Tool Executer runs the SQL against the actual database
-5. SQL result is fed back to the LLM
-6. LLM returns a final natural language answer
+## TODO
+前端支援各種 tool
 
 ## Project Structure
 
@@ -22,35 +35,39 @@ UI  ──query──►  LLM (vllm / llama-server)  ──tool_call──►  T
 custom_bot/
 ├── lib/
 │   ├── schemas/
-│   │   └── bot_schema.py          # BotRequest, ToolCall, ToolResult, BotResponse
+│   │   └── bot_schema.py           # BotRequest, ToolCall, ToolResult, BotResponse
 │   ├── llm/
-│   │   ├── tool_definitions.py    # execute_sql tool JSON schema
-│   │   └── model_interface.py     # LLM HTTP client (vllm / llama-server)
+│   │   ├── tool_definitions.py     # execute_sql / fetch_cc4_data tool JSON schemas
+│   │   └── model_interface.py      # LLM HTTP client (vllm / llama-server)
 │   ├── tools/
-│   │   └── sql_executor.py        # SQLite / PostgreSQL executor
+│   │   ├── sql_executor.py         # SQLite / PostgreSQL executor
+│   │   └── arxiv_collector.py      # arXiv CC-BY-4.0 fetcher + PDF downloader
 │   └── bot/
-│       ├── prompt_manager.py      # YAML prompt loader
-│       └── sql_bot.py             # 2-round agentic loop orchestrator
+│       ├── prompt_manager.py       # YAML prompt loader
+│       └── custom_bot.py           # 2-round agentic loop orchestrator (sql / arxiv / all)
 ├── configs/
-│   ├── bot_config.yml             # LLM, database, and prompt config
+│   ├── bot_config.yml              # LLM, database, and per-mode prompt config
+│   ├── tools_config.yml            # Per-tool settings (arxiv download_dir, max_results)
 │   └── prompts/
-│       └── sql_bot.yml            # System / user prompt templates
+│       ├── sql_bot.yml             # System / user prompt for sql mode
+│       ├── arxiv_bot.yml           # System / user prompt for arxiv mode
+│       └── all_bot.yml             # System / user prompt for all mode
 ├── core/
-│   └── run_bot.py                 # CLI entrypoint
+│   └── run_bot.py                  # CLI entrypoint
 ├── api/
-│   └── app.py                     # FastAPI web server
-├── frontend/                      # React frontend (Vite + TypeScript)
+│   └── app.py                      # FastAPI web server
+├── frontend/                       # React frontend (Vite + TypeScript)
 │   ├── src/
 │   │   ├── api/
-│   │   │   └── client.ts          # axios wrapper, QueryRequest / QueryResponse types
+│   │   │   └── client.ts           # axios wrapper, QueryRequest / QueryResponse types
 │   │   ├── components/
-│   │   │   ├── QueryForm.tsx      # db_name / table_name / query input form
-│   │   │   ├── AnswerCard.tsx     # natural language answer display
-│   │   │   ├── SqlBlock.tsx       # collapsible SQL block with syntax highlight
-│   │   │   └── ResultTable.tsx    # collapsible raw result table
+│   │   │   ├── QueryForm.tsx       # db_name / table_name / query input form
+│   │   │   ├── AnswerCard.tsx      # natural language answer display
+│   │   │   ├── SqlBlock.tsx        # collapsible SQL block with syntax highlight
+│   │   │   └── ResultTable.tsx     # collapsible raw result table
 │   │   ├── App.tsx
 │   │   └── App.css
-│   ├── vite.config.ts             # dev proxy: /query → backend
+│   ├── vite.config.ts              # dev proxy: /query → backend
 │   └── package.json
 └── requirements.txt
 ```
@@ -59,7 +76,8 @@ custom_bot/
 * 前端: Vite + React + TypeScript
 * 後端:
   * bot: vllm、llama-server
-  * executer: psycopg2、sqlite3
+  * sql executor: psycopg2、sqlite3
+  * arxiv: urllib + xml.etree (stdlib only)
 
 
 ## Setup
@@ -92,7 +110,7 @@ curl -v http://<vllm-host:vllm-port>/health
 
 ## Configuration
 
-Edit [`configs/bot_config.yml`](configs/bot_config.yml):
+### `configs/bot_config.yml`
 
 ```yaml
 llm:
@@ -104,37 +122,69 @@ llm:
   timeout: 60
 
 database:
-  db_type: sqlite          # "sqlite" or "postgresql"
-  path: /tmp/example.db
+  db_type: postgresql      # "sqlite" or "postgresql"
+  host: localhost
+  port: 5432
+  database: nas_db
+  user: myuser
+  password: mypassword
 
-  # For PostgreSQL:
-  # db_type: postgresql
-  # host: localhost
-  # port: 5432
-  # database: nas_db
-  # user: myuser
-  # password: mypassword
+  # SQLite alternative:
+  # db_type: sqlite
+  # path: /tmp/example.db
 
 prompts:
-  config_path: configs/prompts/sql_bot.yml
+  sql:   configs/prompts/sql_bot.yml
+  arxiv: configs/prompts/arxiv_bot.yml
+  all:   configs/prompts/all_bot.yml
+```
+
+### `configs/tools_config.yml`
+
+```yaml
+arxiv:
+  download_dir: /tmp2/howard/custom_bot/results/arxiv_download
+  max_results: 20
 ```
 
 ## Usage
 
-### Frontend Dev Server
+### CLI
 
 ```bash
-cd frontend
-npm run dev
+cd /tmp2/howard/custom_bot
+
+# SQL mode
+python core/run_bot.py \
+  --mode sql \
+  --query "表中有幾筆資料" \
+  --db_name nas_db \
+  --table_name layout_table \
+  --schema_name public
+
+# arXiv mode
+python core/run_bot.py \
+  --mode arxiv \
+  --query "find recent papers on retrieval augmented generation"
+
+# All tools (LLM decides)
+python core/run_bot.py \
+  --mode all \
+  --query "..." \
+  --db_name nas_db \
+  --table_name layout_table
 ```
 
-Opens at `http://localhost:5173`. The dev server proxies `/query` and `/health` to the backend automatically (configured in `vite.config.ts`).
-
-To build for production:
-
-```bash
-npm run build   # output in frontend/dist/
-```
+CLI flags:
+| Flag | Default | Description |
+|---|---|---|
+| `--mode` | `all` | `sql` / `arxiv` / `all` |
+| `--config` | `configs/bot_config.yml` | Bot config path |
+| `--tools_config` | `configs/tools_config.yml` | Tools config path |
+| `--db_name` | `""` | Database name (sql / all mode) |
+| `--table_name` | `""` | Table name (sql / all mode) |
+| `--schema_name` | `public` | Table schema name (sql / all mode) |
+| `--request_id` | auto | Custom request ID for tracing |
 
 ### Backend: FastAPI Server
 
@@ -146,9 +196,10 @@ uvicorn api.app:app --host 0.0.0.0 --port 8080
 
 ```json
 {
-  "query": "在資料庫中 layout element 欄位有幾個是空的?",
+  "query": "layout element 欄位有幾個是空的?",
   "db_name": "nas_db",
-  "table_name": "layout_table"
+  "table_name": "layout_table",
+  "schema_name": "public"
 }
 ```
 
@@ -166,26 +217,27 @@ Response:
 
 **GET /health** — returns `{"status": "ok"}`
 
-### CLI
+### Frontend Dev Server
 
 ```bash
-cd /tmp2/howard/custom_bot
-
-python core/run_bot.py \
-  --query "在資料庫中 layout element 欄位有幾個是空的?" \
-  --db_name nas_db \
-  --table_name layout_table
+cd frontend
+npm run dev
 ```
 
-Optional flags:
-- `--config`      Path to config yaml (default: `configs/bot_config.yml`)
-- `--request_id`  Custom request ID for tracing
+Opens at `http://localhost:5173`. The dev server proxies `/query` and `/health` to the backend automatically (configured in `vite.config.ts`).
 
+To build for production:
+
+```bash
+npm run build   # output in frontend/dist/
+```
 
 ## Notes
 
-- Only `SELECT`, `WITH`, and `EXPLAIN` statements are permitted; write queries are blocked.
+- Only `SELECT`, `WITH`, and `EXPLAIN` statements are permitted for SQL; write queries are blocked.
 - SQL results are capped at 100 rows before being sent back to the LLM to avoid context overflow.
+- arXiv fetcher filters only CC-BY-4.0 licensed papers (`creativecommons.org/licenses/by/4.0`).
+- Downloaded PDFs are saved as `{arxiv_id}.pdf` under `download_dir`; existing files are skipped.
 - Both vllm and llama-server use the same OpenAI-compatible `/v1/chat/completions` endpoint.
 - For reliable tool calling, use models such as `Qwen2.5-72B-Instruct` or `Llama-3.1-8B-Instruct`.
 

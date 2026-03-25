@@ -1,7 +1,7 @@
 llm:
   platform: vllm                   # "vllm" or "llama_server"
   model: /workspace/llm_model
-  url: http://192.168.1.78:3132/v1/chat/completions
+  url: http://192.168.1.78:3182/v1/chat/completions
   max_tokens: 1024
   temperature: 0.1
   timeout: 60
@@ -19,4 +19,6 @@ database:
   password: pretrieval_password
 
 prompts:
-  config_path: configs/prompts/sql_bot.yml
+  sql: configs/prompts/sql_bot.yml
+  arxiv: configs/prompts/arxiv_bot.yml
+  all: configs/prompts/all_bot.yml
